@@ -9,7 +9,7 @@ Docker Compose and Nginx configuration for running the AI Interview Tutor backen
 
 ## Local integration
 
-Use Docker Compose 2.24.4 or newer. Check out the backend's `dev` branch in a sibling directory named `AI-Interview-Tutor-Backend` and check out the frontend separately. Run the following commands in this repository with Bash.
+Use Docker Compose 2.24.4 or newer. Check out the backend's `dev` branch and check out the frontend separately. Run the following commands in this repository with Bash. Set `BACKEND_DIR` if your backend checkout differs from the default sibling path `../AI-Interview-Tutor-Backend`.
 
 ### Configure the environment
 
