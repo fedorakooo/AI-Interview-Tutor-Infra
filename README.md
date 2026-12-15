@@ -13,7 +13,7 @@ Use Docker Compose 2.24.4 or newer. Check out the backend's `dev` branch and che
 
 ### Configure the environment
 
-1. Set up the backend's `.env` from its `.env.example`. Configure its JWT key pair and AI provider there. Include `http://localhost:3000` in `CORS_ALLOWED_ORIGINS` and set `FRONTEND_RESET_PASSWORD_URL=http://localhost:3000/reset-password`.
+1. Set up the backend's `.env` from its `.env.example` and configure its JWT key pair and AI provider there. Replace the CORS and password-reset entries with the values from [backend.env.example](backend.env.example). The backend expects CORS origins as a JSON array.
 2. Run `cp .env.example .env` here to configure the gateway port. The default is 8080.
 3. Merge [frontend.env.example](frontend.env.example) into the frontend's `.env.local`. Start Next.js using the [frontend development instructions](https://github.com/fedorakooo/AI-Interview-Tutor-Frontend/blob/feat/frontend-readme/README.md#quick-start). If you change the gateway port, update both frontend endpoint URLs.
 

@@ -3,5 +3,6 @@
 !.env.example
 *.local
 frontend.env
+backend.env
 *.pem
 *.key
