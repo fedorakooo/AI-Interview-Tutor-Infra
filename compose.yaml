@@ -1,4 +1,9 @@
 services:
+  localstack:
+    environment:
+      # The backend uses the emulator over HTTP inside the Docker network.
+      SKIP_SSL_CERT_DOWNLOAD: "1"
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
