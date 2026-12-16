@@ -44,8 +44,11 @@ Open the UI at [localhost:3000](http://localhost:3000). The default API and WebS
 | Path | Destination |
 | --- | --- |
 | `/health` | Nginx health response |
-| Public authentication, users, organizations, and assessment REST routes | User Management |
+| `/api/v1/auth/`, `/api/v1/user/`, `/api/v1/users`, `/api/v1/workspaces`, `/api/v1/workspace-invitations/`, `/api/v1/orgs`, `/api/v1/billing/` | Platform Core |
+| Vacancies, assessments, privacy, and admin operations | User Management |
 | `/api/v1/interview/ws` | Interview WebSocket |
+
+The gateway accepts request bodies of up to 11 MB, because a CV may have 10 MB. A larger body gets a JSON error with the code `FILE_TOO_LARGE`.
 
 Internal service APIs are outside the gateway's public route list. The frontend keeps its same-origin Next.js authentication handlers. The current backend serves employer assessment attempts. The personal interview client uses a different WebSocket contract, and screens such as practice and personal session history require APIs beyond this stack.
 
