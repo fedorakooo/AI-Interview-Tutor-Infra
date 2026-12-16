@@ -14,6 +14,8 @@ services:
       - "${INFRA_DIR:?Export INFRA_DIR as the Infra repository path}/gateway/conf.d:/etc/nginx/conf.d:ro"
       - "${INFRA_DIR:?Export INFRA_DIR as the Infra repository path}/gateway/snippets:/etc/nginx/snippets:ro"
     depends_on:
+      platform-core:
+        condition: service_started
       user-management:
         condition: service_started
       interview-service:
