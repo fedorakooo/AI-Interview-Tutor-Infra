@@ -15,7 +15,7 @@ Use Docker Compose 2.24.4 or newer. Check out the backend's `dev` branch and che
 
 1. Set up the backend's `.env` from its `.env.example` and configure its JWT key pair and AI provider there. Replace the CORS and password-reset entries with the values from [backend.env.example](backend.env.example). The backend expects CORS origins as a JSON array.
 2. Run `cp .env.example .env` here to configure the gateway port. The default is 8080.
-3. Merge [frontend.env.example](frontend.env.example) into the frontend's `.env.local`. Start Next.js using the [frontend development instructions](https://github.com/fedorakooo/AI-Interview-Tutor-Frontend/blob/feat/frontend-readme/README.md#quick-start). If you change the gateway port, update both frontend endpoint URLs.
+3. Merge [frontend.env.example](frontend.env.example) into the frontend's `.env.local`. Start Next.js using the [frontend development instructions](https://github.com/fedorakooo/AI-Interview-Tutor-Frontend/blob/dev/README.md#quick-start). If you change the gateway port, update both frontend endpoint URLs.
 
 ### Start the backend and gateway
 
@@ -44,13 +44,12 @@ Open the UI at [localhost:3000](http://localhost:3000). The default API and WebS
 | Path | Destination |
 | --- | --- |
 | `/health` | Nginx health response |
-| `/api/v1/auth/`, `/api/v1/user/`, `/api/v1/users`, `/api/v1/workspaces`, `/api/v1/workspace-invitations/`, `/api/v1/orgs`, `/api/v1/billing/` | Platform Core |
-| Vacancies, assessments, privacy, and admin operations | User Management |
+| `/api/v1/auth/`, `/api/v1/user/`, `/api/v1/users`, `/api/v1/workspaces`, `/api/v1/workspace-invitations/`, `/api/v1/billing/` | Platform Core |
 | `/api/v1/interview/ws` | Interview WebSocket |
 
 The gateway accepts request bodies of up to 11 MB, because a CV may have 10 MB. A larger body gets a JSON error with the code `FILE_TOO_LARGE`.
 
-Internal service APIs are outside the gateway's public route list. The frontend keeps its same-origin Next.js authentication handlers. The current backend serves employer assessment attempts. The personal interview client uses a different WebSocket contract, and screens such as practice and personal session history require APIs beyond this stack.
+Internal service APIs are outside the gateway's public route list. The frontend keeps its same-origin Next.js authentication handlers. The gateway passes the body of every request on unchanged, which the signature of a payment webhook under `/api/v1/billing/` needs.
 
 To stop the integration stack from the same Bash session, run `"${stack[@]}" down`. Named data volumes are retained.
 
