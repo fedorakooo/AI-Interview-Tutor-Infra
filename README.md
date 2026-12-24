@@ -7,6 +7,8 @@ Docker Compose and Nginx configuration for running the AI Interview Tutor backen
 | [AI Interview Tutor Backend](https://github.com/fedorakooo/AI-Interview-Tutor-Backend) | Python services, Dockerfiles, data dependencies, tests, and standalone backend development |
 | [AI Interview Tutor Frontend](https://github.com/fedorakooo/AI-Interview-Tutor-Frontend) | Next.js app, UI build, tests, and development server |
 
+To run the product for your own organization on your own server, follow the [self-hosted edition](self-hosted/README.md). The rest of this page is for development.
+
 ## Local integration
 
 Use Docker Compose 2.24.4 or newer. Check out the backend's `dev` branch and check out the frontend separately. Run the following commands in this repository with Bash. Set `BACKEND_DIR` if your backend checkout differs from the default sibling path `../AI-Interview-Tutor-Backend`.

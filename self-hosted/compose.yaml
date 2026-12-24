@@ -1,0 +1,180 @@
+# The self-hosted edition on one server. Start it with stack.sh, which adds the Compose files of the Backend.
+# The images are versioned and are never pulled under a name that nobody has reserved, see IMAGE_PULL_POLICY.
+
+x-core-image: &core-image
+  image: "${IMAGE_REGISTRY:-ai-interview-tutor}/platform-core:${APP_VERSION:?set it in .env}"
+  pull_policy: "${IMAGE_PULL_POLICY:-never}"
+  build: !reset null
+
+x-interview-image: &interview-image
+  image: "${IMAGE_REGISTRY:-ai-interview-tutor}/interview-service:${APP_VERSION:?set it in .env}"
+  pull_policy: "${IMAGE_PULL_POLICY:-never}"
+  build: !reset null
+
+# An external S3 storage needs no container of its own: remove "storage" from COMPOSE_PROFILES then.
+x-storage-ready: &storage-ready
+  storage-bucket:
+    condition: service_completed_successfully
+    required: false
+
+services:
+  # The emulator of AWS is for development. Upgrades start it once to move the files, see README.md.
+  localstack:
+    profiles: ["localstack"]
+
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    profiles: ["storage"]
+    restart: unless-stopped
+    # Only S3 checks a key. Everything else listens inside the container. The usage statistics are off.
+    command:
+      - server
+      - -dir=/data
+      - -ip=127.0.0.1
+      - -ip.bind=127.0.0.1
+      - -master.telemetry=false
+      - -master.volumeSizeLimitMB=1024
+      - -volume.max=0
+      - -s3
+      - -s3.ip.bind=0.0.0.0
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+    environment:
+      AWS_ACCESS_KEY_ID: "${S3_ACCESS_KEY:?set it in .env}"
+      AWS_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:?set it in .env}"
+    volumes:
+      - storage_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - storage
+
+  # Creates the bucket when it is missing and exits.
+  storage-bucket:
+    <<: *core-image
+    profiles: ["storage"]
+    restart: "no"
+    command: ["python", "/create_bucket.py"]
+    healthcheck:
+      disable: true
+    environment:
+      S3_ENDPOINT_URL: "${S3_ENDPOINT_URL:?set it in .env}"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:?set it in .env}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:?set it in .env}"
+      S3_BUCKET_NAME: "${S3_BUCKET_NAME:-cv-uploads}"
+      S3_REGION_NAME: "${S3_REGION_NAME:-us-east-1}"
+    volumes:
+      - "${INFRA_DIR:?start it with stack.sh}/self-hosted/create_bucket.py:/create_bucket.py:ro"
+    depends_on:
+      storage:
+        condition: service_healthy
+    networks:
+      - storage
+
+  platform-core-migrations:
+    <<: *core-image
+
+  platform-core:
+    <<: *core-image
+    depends_on: !override
+      <<: *storage-ready
+      platform-core-migrations:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - storage
+
+  interview-migrations:
+    <<: *interview-image
+
+  interview-service:
+    <<: *interview-image
+
+  analyze-service:
+    image: "${IMAGE_REGISTRY:-ai-interview-tutor}/analyze-service:${APP_VERSION:?set it in .env}"
+    pull_policy: "${IMAGE_PULL_POLICY:-never}"
+    build: !reset null
+    volumes:
+      # Docling downloads its models with the first CV.
+      - model_cache:/root/.cache
+    depends_on: !override
+      <<: *storage-ready
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - storage
+
+  ai-processing-service:
+    image: "${IMAGE_REGISTRY:-ai-interview-tutor}/ai-processing-service:${APP_VERSION:?set it in .env}"
+    pull_policy: "${IMAGE_PULL_POLICY:-never}"
+    build: !reset null
+
+  notification-service:
+    image: "${IMAGE_REGISTRY:-ai-interview-tutor}/notification-service:${APP_VERSION:?set it in .env}"
+    pull_policy: "${IMAGE_PULL_POLICY:-never}"
+    build: !reset null
+
+  web:
+    image: "${IMAGE_REGISTRY:-ai-interview-tutor}/web:${APP_VERSION:?set it in .env}"
+    pull_policy: "${IMAGE_PULL_POLICY:-never}"
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    environment:
+      PUBLIC_URL: "${PUBLIC_URL:?set it in .env}"
+      # The server side of the web application signs people in. Through the gateway they would all share one address
+      # and therefore one limit of attempts.
+      INTERNAL_API_URL: http://platform-core:8000
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks:
+      - backend
+
+  gateway:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    logging: *logging
+    # Only this machine reaches the gateway. A reverse proxy with HTTPS makes it public.
+    ports:
+      - "127.0.0.1:${GATEWAY_HTTP_PORT:-8080}:80"
+    volumes:
+      - "${INFRA_DIR:?start it with stack.sh}/gateway/nginx.conf:/etc/nginx/nginx.conf:ro"
+      - "${INFRA_DIR:?start it with stack.sh}/gateway/snippets:/etc/nginx/snippets:ro"
+      - "${INFRA_DIR:?start it with stack.sh}/self-hosted/gateway:/etc/nginx/conf.d:ro"
+    depends_on:
+      platform-core:
+        condition: service_healthy
+      interview-service:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backend
+
+networks:
+  storage:
+    internal: true
+
+volumes:
+  storage_data:
+  model_cache:
