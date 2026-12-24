@@ -48,6 +48,9 @@ OPENAI_API_KEY=
 OPENAI_BASE_URL=
 OPENROUTER_API_KEY=
 GOOGLE_API_KEY=
+# "deny" keeps your data away from the OpenRouter providers that store it or train on it. ZDR=true is stricter.
+OPENROUTER_DATA_COLLECTION=deny
+OPENROUTER_ZDR=false
 # provider:model with openai, openrouter or google; fallback models follow after a comma
 AI_MODELS=openai:gpt-4o-mini
 # The same choice for the analysis of CVs
@@ -90,6 +93,7 @@ INTERVIEW_EVALUATOR_MODELS=\${AI_MODELS}
 INTERVIEW_INTERVIEWER_MODELS=\${AI_MODELS}
 INTERVIEW_HINT_MODELS=\${AI_MODELS}
 REPORT_MODELS=\${AI_MODELS}
+QUIZ_MODELS=\${AI_MODELS}
 TRAINING_DRAFT_MODELS=\${AI_MODELS}
 LEARNING_MATCH_MODELS=\${AI_MODELS}
 
@@ -127,7 +131,7 @@ if [[ -n "$old" ]]; then
     # A value in quotes can have several lines, like the keys.
     tr -d '\r' < "$old" | awk '
       quote != "" { print; if (index($0, quote)) quote = ""; next }
-      /^(POSTGRES_(USER|NAME|PASSWORD|[A-Z_]+_PASSWORD)|REDIS_(USER|PASSWORD|USER_PASSWORD)|RABBITMQ_(USER|PASSWORD)|PUBLIC_KEY|PRIVATE_KEY|(OPENAI|OPENROUTER|GOOGLE)_(API_KEY|BASE_URL|LLM__MODEL)|LLM_PROVIDER)=./ {
+      /^(POSTGRES_(USER|NAME|PASSWORD|[A-Z_]+_PASSWORD)|REDIS_(USER|PASSWORD|USER_PASSWORD)|RABBITMQ_(USER|PASSWORD)|PUBLIC_KEY|PRIVATE_KEY|(OPENAI|OPENROUTER|GOOGLE)_(API_KEY|BASE_URL|LLM__MODEL)|LLM_PROVIDER|OPENROUTER_(DATA_COLLECTION|ZDR))=./ {
         print
         value = substr($0, index($0, "=") + 1); first = substr(value, 1, 1)
         if ((first == "\"" || first == "\047") && index(substr(value, 2), first) == 0) quote = first

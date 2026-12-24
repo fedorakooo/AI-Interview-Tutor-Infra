@@ -206,7 +206,7 @@ The key is yours, and the provider bills you directly. The answers of the interv
 | Google | `GOOGLE_API_KEY`, `AI_MODELS=google:<model>`, `LLM_PROVIDER=google`, `GOOGLE_LLM__MODEL` |
 | Your own server with the API of OpenAI | As OpenAI, with `OPENAI_BASE_URL=https://<server>/v1`. It must support the Responses API and structured output |
 
-`AI_MODELS` is used for the interview, the reports and the drafts. Set the single variables below it in `.env` to use different models.
+`AI_MODELS` is used for the interview, the reports, the quizzes and the drafts. With OpenRouter, `OPENROUTER_DATA_COLLECTION=deny` leaves out the providers that store your data or train on it, and `OPENROUTER_ZDR=true` leaves only the ones with zero data retention. Set the single variables below it in `.env` to use different models.
 
 ### Mail
 
