@@ -1,15 +1,31 @@
 #!/usr/bin/env bash
 # Writes .env with new random passwords and keys. It never changes a file that exists.
 #
-# Usage: ./configure.sh <address> <version>
+# Usage: ./configure.sh <address> <version> [--project <name>] [--from <old settings>]
 # The address is what people open in the browser: https://interview.example.com, or http://localhost:8080 for a trial.
+# --project names the Compose project, which owns the volumes with the data. The default is ai-interview-tutor.
+# --from takes the passwords, keys and AI settings over from the settings file of an older installation.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-address="${1:-}" version="${2:-}"
-if ! [[ "$address" =~ ^(https://[A-Za-z0-9.-]+(:[0-9]+)?|http://(localhost|127\.0\.0\.1)(:[0-9]+)?)$ && -n "$version" ]]; then
-  echo "Usage: $0 <address> <version>" >&2
-  echo "The address has no path. Only localhost works without https, because browsers keep the session cookie safe." >&2
+address="${1:-}" version="${2:-}" project=ai-interview-tutor old=""
+usage() {
+  echo "Usage: $0 <address> <version> [--project <name>] [--from <old settings>]" >&2
   exit 2
+}
+shift $(($# < 2 ? $# : 2))
+while (($#)); do
+  case "$1" in
+    --project) project="${2:-}" ;;
+    --from) old="${2:-}"; [[ -f "$old" ]] || { echo "There is no file $old" >&2; exit 2; } ;;
+    *) usage ;;
+  esac
+  [[ -n "${2:-}" ]] || usage
+  shift 2
+done
+[[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "A project name has small letters, digits, - and _" >&2; exit 2; }
+if ! [[ "$address" =~ ^(https://[A-Za-z0-9.-]+(:[0-9]+)?|http://(localhost|127\.0\.0\.1)(:[0-9]+)?)$ && -n "$version" ]]; then
+  echo "The address has no path. Only localhost works without https, because browsers keep the session cookie safe." >&2
+  usage
 fi
 [[ ! -e "$here/.env" ]] || { echo "$here/.env exists already. Its passwords belong to your data, so it stays." >&2; exit 1; }
 command -v openssl > /dev/null || { echo "Install openssl first" >&2; exit 1; }
@@ -54,7 +70,7 @@ SMTP_SENDER_EMAIL=
 APP_VERSION=$version
 PUBLIC_URL=$address
 GATEWAY_HTTP_PORT=$port
-COMPOSE_PROJECT_NAME=ai-interview-tutor
+COMPOSE_PROJECT_NAME=$project
 # Remove "storage" to use an S3 storage of your own, and set S3_* below.
 COMPOSE_PROFILES=storage
 # One organization, and the usage is counted but not limited.
@@ -102,5 +118,22 @@ ASSESSMENT_INTERNAL_SERVICE_TOKEN=$(random)
 PUBLIC_KEY="$public_key"
 PRIVATE_KEY="$private_key"
 SETTINGS
+
+if [[ -n "$old" ]]; then
+  {
+    printf '\n# ---- From the older installation. The last value of a name counts. ----\n\n'
+    # RabbitMQ keeps the user of its first start, and the older Compose file had this one without a setting.
+    printf 'RABBITMQ_USER=guest\nRABBITMQ_PASSWORD=guest\n'
+    # A value in quotes can have several lines, like the keys.
+    tr -d '\r' < "$old" | awk '
+      quote != "" { print; if (index($0, quote)) quote = ""; next }
+      /^(POSTGRES_(USER|NAME|PASSWORD|[A-Z_]+_PASSWORD)|REDIS_(USER|PASSWORD|USER_PASSWORD)|RABBITMQ_(USER|PASSWORD)|PUBLIC_KEY|PRIVATE_KEY|(OPENAI|OPENROUTER|GOOGLE)_(API_KEY|BASE_URL|LLM__MODEL)|LLM_PROVIDER)=./ {
+        print
+        value = substr($0, index($0, "=") + 1); first = substr(value, 1, 1)
+        if ((first == "\"" || first == "\047") && index(substr(value, 2), first) == 0) quote = first
+      }'
+  } >> "$here/.env.part"
+fi
 mv "$here/.env.part" "$here/.env"
 echo "Wrote $here/.env. Fill in the AI provider and the mail server at its beginning."
+if [[ -n "$old" ]]; then echo "The passwords of the older installation are at the end, because its data needs them."; fi

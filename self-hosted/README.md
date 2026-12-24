@@ -159,7 +159,12 @@ To go back: set the old `APP_VERSION`, check out the old commits of the three re
 An installation that runs `docker-compose.yaml` of the Backend has its files in LocalStack, an emulator for development. This moves it here. Read [the notes on the hiring flow](https://github.com/fedorakooo/AI-Interview-Tutor-Backend/blob/dev/README.md#update-from-a-version-with-the-hiring-flow) first: its data is deleted.
 
 1. Get the code and build the images, as in step 1 above. Leave the old stack running.
-2. Run `configure.sh`. Then replace the values in the new `.env` with those of the old `.env` for `COMPOSE_PROJECT_NAME`, every `POSTGRES_*`, `REDIS_*`, `RABBITMQ_*`, `PUBLIC_KEY` and `PRIVATE_KEY`. The old passwords belong to the old volumes. A variable that the old file does not have keeps its new value. The project is `ai-interview-tutor`, or `interview-tutor-infra` with the gateway of this repository.
+2. Write the settings. `--from` takes over the passwords, which belong to the old volumes, the key pair and the AI settings. `--project` is `ai-interview-tutor`, or `interview-tutor-infra` when the old stack ran with the gateway of this repository. Then fill in the mail server.
+
+   ```bash
+   ./configure.sh https://interview.example.com 1.0.0 --project ai-interview-tutor --from ../../AI-Interview-Tutor-Backend/.env
+   ```
+
 3. Save the data and stop the old stack:
 
    ```bash
