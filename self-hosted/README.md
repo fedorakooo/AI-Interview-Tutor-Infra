@@ -158,19 +158,19 @@ To go back: set the old `APP_VERSION`, check out the old commits of the three re
 
 An installation that runs `docker-compose.yaml` of the Backend has its files in LocalStack, an emulator for development. This moves it here. Read [the notes on the hiring flow](https://github.com/fedorakooo/AI-Interview-Tutor-Backend/blob/dev/README.md#update-from-a-version-with-the-hiring-flow) first: its data is deleted.
 
-1. Get the code and build the images, as in step 1 above. Leave the old stack running.
+1. Get the code and build the images, as in step 1 above. **Leave the old stack running and do not restart it:** LocalStack loses the CV files with a restart. The analysed data of the CVs is in the database and stays.
 2. Write the settings. `--from` takes over the passwords, which belong to the old volumes, the key pair and the AI settings. `--project` is `ai-interview-tutor`, or `interview-tutor-infra` when the old stack ran with the gateway of this repository. Then fill in the mail server.
 
    ```bash
    ./configure.sh https://interview.example.com 1.0.0 --project ai-interview-tutor --from ../../AI-Interview-Tutor-Backend/.env
    ```
 
-3. Save the data and stop the old stack:
+3. Save the data and stop the old stack. `ops files save` prints the number of files. Zero means that LocalStack has lost them before, and only the analysed data can be moved.
 
    ```bash
    ./stack.sh ops backup ~/backup/database.dump --check
    ./stack.sh ops files save ~/backup/files.tar
-   ./stack.sh down --remove-orphans
+   ./stack.sh --profile localstack down --remove-orphans
    ```
 
 4. Start PostgreSQL. A database from before the role `core_service` needs it once, and a repeated run does no harm:
