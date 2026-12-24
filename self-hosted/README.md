@@ -114,7 +114,7 @@ A complete backup has three parts from the same moment:
 ./stack.sh ops backup ~/backup/database.dump --check
 ./stack.sh ops files save ~/backup/files.tar
 cp .env ~/backup/settings.env
-./stack.sh start gateway
+./stack.sh up -d --wait
 ```
 
 `--check` restores the copy next to the original and compares all tables. A background task can change a row in that time; repeat the command then. The files hold personal data and passwords: encrypt them, keep them on another machine and delete them after your retention period.
