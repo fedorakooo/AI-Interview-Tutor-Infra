@@ -16,8 +16,6 @@ services:
     depends_on:
       platform-core:
         condition: service_started
-      user-management:
-        condition: service_started
       interview-service:
         condition: service_healthy
     networks:
