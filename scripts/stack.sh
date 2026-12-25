@@ -65,10 +65,24 @@ try:
 except ValueError:
     sys.exit(1)
 env = services["platform-core"]["environment"]
-provider = services["analyze-service"]["environment"].get("LLM_PROVIDER") or "openai"
-for key in ["PUBLIC_KEY", "PRIVATE_KEY", provider.upper() + "_API_KEY"]:
-    if not env.get(key):
-        sys.exit("Missing JWT keys or selected provider API key in backend .env")
+for key in ("PUBLIC_KEY", "PRIVATE_KEY", "INTERNAL_SERVICE_TOKEN"):
+    if not (env.get(key) or "").strip():
+        name = "ASSESSMENT_INTERNAL_SERVICE_TOKEN" if key == "INTERNAL_SERVICE_TOKEN" else key
+        sys.exit(f"Set {name} in backend .env")
+providers = {services["analyze-service"]["environment"].get("LLM_PROVIDER") or "openai"}
+for service in services.values():
+    for key, value in service.get("environment", {}).items():
+        if key.endswith("_MODELS"):
+            for model in (value or "").split(","):
+                if model.strip():
+                    providers.add(model.strip().partition(":")[0])
+for provider in providers:
+    if provider == "openai-chat":
+        provider = "openai"
+    if provider not in {"openai", "openrouter", "google"}:
+        sys.exit("Check provider names in backend .env")
+    if not (env.get(provider.upper() + "_API_KEY") or "").strip():
+        sys.exit(f"Missing API key for {provider} in backend .env")
 print(int(services["nginx"]["ports"][0]["published"]))
 ') || fail "Check backend settings and gateway port."
 gateway=http://127.0.0.1:$port
