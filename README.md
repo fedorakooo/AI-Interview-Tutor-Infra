@@ -1,6 +1,6 @@
 # AI Interview Tutor Infra
 
-Run the Python backend behind Nginx with a local Next.js development server.
+For deployment on your own server, follow the [self-hosted edition](self-hosted/README.md). The commands below run the backend behind Nginx with a local Next.js development server.
 
 ## Requirements
 
@@ -12,7 +12,7 @@ Clone [Backend](https://github.com/fedorakooo/AI-Interview-Tutor-Backend), [Fron
 
 ## Configuration
 
-1. In Backend, create `.env` from `.env.example`. Configure database passwords, JWT keys, `ASSESSMENT_INTERNAL_SERVICE_TOKEN` and API keys for all selected models. Apply the CORS and reset URL settings from [backend.env.example](backend.env.example).
+1. In Backend, create `.env` from `.env.example`. Configure database passwords, JWT keys, `ASSESSMENT_INTERNAL_SERVICE_TOKEN` and API keys for all selected models. Apply the CORS, sign-in and reset URL settings from [backend.env.example](backend.env.example).
 2. In Infra, copy [.env.example](.env.example) to `.env` if missing. The gateway defaults to `127.0.0.1:8080`.
 3. In Frontend, run `npm ci` and merge [frontend.env.example](frontend.env.example) into `.env.local`. Match both endpoint URLs to the gateway port. The UI runs on port 3000.
 
@@ -29,9 +29,9 @@ Open [localhost:3000](http://localhost:3000). Use `make up` for the backend and 
 
 ## Verify
 
-`make smoke` checks container health, Nginx syntax, gateway health and the unauthenticated profile route. It sends no model requests. The personal interview WebSocket client still requires a protocol update. Use `make test` for isolated script tests without running containers.
+`make smoke` checks container health, Nginx syntax, gateway health and the unauthenticated profile route. It sends no model requests. Use `make test` for isolated script tests without running containers.
 
-See [gateway routes](gateway/snippets/gateway-locations.conf) for public endpoints. Internal service APIs stay private. Nginx allows 11 MB to accommodate a 10 MB CV plus form fields.
+See [gateway routes](gateway/snippets/gateway-locations.conf) for public endpoints. Internal service APIs stay private. Next.js handles same-origin authentication. Preserve request bodies unchanged for signed payment webhooks under `/api/v1/billing/`. Nginx allows 11 MB to accommodate a 10 MB CV plus form fields. Larger requests return `FILE_TOO_LARGE`.
 
 ## Stop
 

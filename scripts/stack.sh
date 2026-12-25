@@ -133,7 +133,7 @@ status() {
 }
 
 deadline=$((SECONDS + timeout))
-for service in postgres redis rabbitmq localstack platform-core interview-service user-management; do
+for service in postgres redis rabbitmq localstack platform-core interview-service; do
     wait_for "$service" healthy "$service"
 done
 wait_for gateway status "$gateway/health" 200

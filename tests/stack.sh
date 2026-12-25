@@ -29,7 +29,7 @@ echo "$*" >> "$TRACE"
 case " $* " in
     *" version "*) echo "${VERSION:-v2.24.4}" ;;
     *" config --format json "*) echo '{"services":{"nginx":{"ports":[{"published":"8080"}]},"platform-core":{"environment":{"PRIVATE_KEY":"sensitive","PUBLIC_KEY":"test","OPENAI_API_KEY":"test","INTERNAL_SERVICE_TOKEN":"test"}},"analyze-service":{"environment":{"LLM_PROVIDER":"openai","ANALYZE_LLM_FALLBACK_MODELS":"'${FALLBACK:-}'"}}}}' ;;
-    *" ps -q "*) echo "${!#}" ;;
+    *" ps -q "*) case "${!#}" in postgres|redis|rabbitmq|localstack|platform-core|interview-service) echo "${!#}" ;; *) exit 1 ;; esac ;;
     *" inspect "*) echo "${HEALTH:-healthy}" ;;
 esac
 DOCKER

@@ -6,3 +6,4 @@ frontend.env
 backend.env
 *.pem
 *.key
+compose.override.yaml
