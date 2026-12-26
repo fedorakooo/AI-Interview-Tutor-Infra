@@ -5,7 +5,7 @@
 - Follow [README.md](README.md) for checkout layout and local configuration.
 - Run `make test` for isolated script tests and `make check` to validate the merged Compose configuration.
 - Use `make up` for backend and gateway, `make dev` to include Next.js. Verify changes with `make smoke`, including `nginx -t`.
-- Check [public routes](gateway/snippets/gateway-locations.conf) when changing upstreams. Keep internal APIs private.
+- Check [public routes](gateway/snippets/gateway-locations.conf) when changing upstreams. Keep internal APIs private. Run `make test-gateway` after every change of a gateway configuration.
 
 ## Safety and style
 
