@@ -16,6 +16,7 @@ make ps/logs      Show status or follow container logs
 make smoke        Verify running services and gateway routes
 make down         Stop the stack and retain volumes
 make test         Run isolated script tests
+make test-gateway Test the routes of both Nginx configurations in Docker
 HELP
         exit 0 ;;
     check|up|dev|ps|smoke|logs|down) ;;
