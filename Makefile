@@ -1,12 +1,12 @@
 .PHONY: help setup check up dev ps smoke logs down test test-gateway
 
 help check up dev ps smoke logs down:
-	@./scripts/stack.sh $@
+	@bash scripts/stack.sh $@
 
 setup: check
 
 test:
-	@bash -n scripts/stack.sh
+	@for script in scripts/*.sh self-hosted/*.sh tests/*.sh; do bash -n "$$script" || exit 1; done
 	@bash tests/stack.sh
 
 test-gateway:

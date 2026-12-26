@@ -1,3 +1,4 @@
 # Shell scripts run with Bash and inside Linux containers, also when the repository is checked out on Windows.
 *.sh text eol=lf
+Makefile text eol=lf
 self-hosted/web/Dockerfile text eol=lf
