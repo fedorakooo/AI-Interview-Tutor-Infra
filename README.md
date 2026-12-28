@@ -50,7 +50,7 @@ Open [localhost:3000](http://localhost:3000). Use `make up` for the backend and 
 
 `make smoke` checks container health, Nginx syntax, gateway health and the unauthenticated profile route. It sends no model requests. Use `make test` for isolated script tests without running containers.
 
-`make test-gateway` starts the nginx image with the configuration of the development stack and of the self-hosted edition, each in a network of its own without host ports. It writes the internal addresses in many ways and checks that none reaches an internal route, and that every public route in the OpenAPI snapshots of the Backend reaches its service. It finds the Backend like the other commands, or through `BACKEND_DIR`.
+`make test-gateway` starts the nginx image with the configuration of the development stack and of the self-hosted edition, each in a network of its own without host ports. It writes the internal addresses in many ways and checks that none reaches an internal route, and that every public route in the OpenAPI snapshots of the Backend reaches its service. It also sends secrets in links and headers, also to dead services, and checks that the log of the gateway has none of them. It finds the Backend like the other commands, or through `BACKEND_DIR`.
 
 See [gateway routes](gateway/snippets/gateway-locations.conf) for public endpoints. Internal service APIs stay private. Next.js handles same-origin authentication. Preserve request bodies unchanged for signed payment webhooks under `/api/v1/billing/`. Nginx allows 11 MB to accommodate a 10 MB CV plus form fields. Larger requests return `FILE_TOO_LARGE`.
 
@@ -78,6 +78,7 @@ Press Ctrl+C to stop the frontend. Run `make down` to stop the backend and gatew
 ## Troubleshooting
 
 - Use `make ps` to identify failed services and `make logs` to follow their output. Redact sensitive details before sharing logs.
+- The gateway writes no error messages about requests, because they would contain the tokens of links. Look for `502` and `504` in its access log: `upstream` is the address of the service, and `uct=-` means that it did not accept the connection. After several attempts the last value of each list counts.
 - For slow startup, run `STACK_TIMEOUT=240 make dev`. Readiness checks default to 120 seconds.
 - If a port is busy, stop the conflicting instance yourself or choose another `GATEWAY_HTTP_PORT` or `FRONTEND_PORT`, as for [a second stack](#run-a-second-stack).
 - A variable of your shell wins over the same name in `.env`, for example an `OPENAI_API_KEY` of another project.

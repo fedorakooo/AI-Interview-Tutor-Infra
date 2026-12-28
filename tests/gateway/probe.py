@@ -14,16 +14,19 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 GATEWAY = os.environ["GATEWAY"]
 OWN_HEALTH = b"nginx-gateway"
 SELF_HOSTED = os.environ["EDITION"] == "self-hosted"
+# Stands for a secret. tests/gateway.sh searches the log of the gateway for it.
+MARKER = os.environ["MARKER"]
 SNAPSHOTS = Path("/snapshots")
 SERVICES = {"platform-core": 8000, "interview-service": 8001, "web": 3000}
 ID = "3f2b8c1e-5d4a-4f6b-9a7c-0e1d2c3b4a59"
 FRONTEND = "http://localhost:3000"
+LARGE = 16 * 1024 * 1024
 
 INTERNAL_ROUTES = {
     "/api/internal/assessments/{assessment_id}/report-texts-input",
@@ -79,12 +82,17 @@ def check(condition: bool, message: str) -> None:
 
 class Upstream(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    is_broken = False
+    answer_size = 0
 
     def answer(self) -> None:
         service = self.server.service  # type: ignore[attr-defined]
         client = self.headers["X-Forwarded-For"].split(",")[0]
         received[client].append((service, self.requestline.split(" ")[1]))
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.is_broken:
+            self.close_connection = True
+            return
         if service == "interview-service" and self.headers.get("Upgrade") == "websocket":
             self.send_response(101)
             self.send_header("Upgrade", "websocket")
@@ -93,13 +101,17 @@ class Upstream(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         path = application_path(self.path)
-        # The web application has no such pages. The services answer everything that they could have a route for.
-        found = path.startswith(("/login", "/api/auth/")) if service == "web" else not re.search(r"//|/\.{1,2}(/|$)", path)
+        # The web application has no other pages. The services answer everything that they could have a route for.
+        if service == "web":
+            found = path.startswith(("/login", "/workspace-invitation", "/api/auth/"))
+        else:
+            found = not re.search(r"//|/\.{1,2}(/|$)", path)
         self.send_response(200 if found else 404)
         if origin := self.headers.get("Origin"):
             self.send_header("Access-Control-Allow-Origin", origin)
-        self.send_header("Content-Length", "0")
+        self.send_header("Content-Length", str(self.answer_size))
         self.end_headers()
+        self.wfile.write(bytes(self.answer_size))
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = answer
 
@@ -107,18 +119,20 @@ class Upstream(BaseHTTPRequestHandler):
         pass
 
 
-def request(target: str, method: str = "GET", client: str | None = None, **headers: str) -> Reply:
+def request(target: str, method: str = "GET", client: str | None = None, body: bytes = b"", **headers: str) -> Reply:
     client = client or new_address()
     connection = http.client.HTTPConnection(GATEWAY, 80, timeout=10)
     connection.putrequest(method, target, skip_accept_encoding=True)
     connection.putheader("X-Forwarded-For", client)
     for name, value in headers.items():
         connection.putheader(name.replace("_", "-"), value)
-    connection.endheaders()
+    if body:
+        connection.putheader("Content-Length", str(len(body)))
+    connection.endheaders(body or None)
     response = connection.getresponse()
-    body = b"" if response.status == 101 else response.read()
+    answer = b"" if response.status == 101 else response.read()
     connection.close()
-    return Reply(response.status, response.headers, body, received.pop(client, []))
+    return Reply(response.status, response.headers, answer, received.pop(client, []))
 
 
 def wait_for_gateway() -> None:
@@ -288,17 +302,96 @@ def check_refusals() -> None:
     check(allowed == [FRONTEND], f"The gateway changed the CORS headers of the service: {allowed}")
 
 
+def send_tokens(case: str, method: str = "GET", client: str | None = None, **options: Any) -> list[int]:
+    """Sends a secret in every place where one can be. The name of the case is part of the secret."""
+    token = f"{MARKER}-{case}"
+    headers = {
+        "Authorization": f"Bearer {token}-authorization",
+        "Cookie": f"refresh_token={token}-cookie",
+        "Referer": f"{FRONTEND}/workspace-invitation?token={token}-referer",
+    }
+    targets = [
+        f"/api/v1/workspace-invitations/{token}-path/accept",
+        f"/api/v1/auth/reset-password/{token}-path",
+        f"/api/v1/auth/verify-email/{token}-path",
+        f"/api/v1/user/data-export/{token}-path",
+        f"/api/v1/user/me/?token={token}-query",
+        f"/workspace-invitation?token={token}-query",
+        f"/api/auth/login?token={token}-query",
+    ]
+    statuses = [request(target, method, client, **options, **headers).status for target in targets]
+    websocket = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec_WebSocket_Protocol": f"{token}-protocol"}
+    target = f"/api/v1/interview/ws?token={token}-query"
+    return [*statuses, request(target, "GET", client, **options, **headers, **websocket).status]
+
+
+def send_malformed(case: str, start: str, headers: str = "") -> None:
+    token = f"{MARKER}-malformed-{case}"
+    with socket.create_connection((GATEWAY, 80), timeout=10) as connection:
+        message = f"{start}\r\nHost: gateway\r\n{headers}Referer: /?token={{token}}\r\nConnection: close\r\n\r\n"
+        connection.sendall(message.format(token=token).encode())
+        status = connection.makefile("rb").readline()
+    check(status.split()[1:2] == [b"400"], f"The malformed request {case}: {status!r}")
+
+
+def check_token_requests(servers: list[ThreadingHTTPServer]) -> None:
+    """Requests that nginx answers, refuses or cannot pass on. The dead upstreams come last."""
+    # The development gateway has no pages of the web application.
+    page = 200 if SELF_HOSTED else 404
+    statuses = send_tokens("normal")
+    check(statuses == [200] * 5 + [page, page, 101], f"Requests with tokens: {statuses}")
+
+    client = new_address()
+    for target in ("/api/v1/auth/signup", "/api/auth/login"):
+        for _ in range(30):
+            request(target, "POST", client)
+    statuses = send_tokens("limited", client=client)
+    login = 429 if SELF_HOSTED else 404
+    check(statuses == [200, 429, 429, 200, 200, page, login, 101], f"Requests over the rate limit: {statuses}")
+
+    statuses = send_tokens("large", "POST", Content_Length=str(12 * 1024 * 1024))
+    check(statuses == [413] * 8, f"Requests with a large body: {statuses}")
+
+    # nginx warns about every body that it keeps in a file.
+    Upstream.answer_size = LARGE
+    statuses = send_tokens("buffered", "POST", body=bytes(1024 * 1024))
+    Upstream.answer_size = 0
+    check(statuses == [200] * 5 + [page, page, 101], f"Requests with buffered bodies: {statuses}")
+
+    send_malformed("space", "GET /api/v1/auth/reset-password/{token} x HTTP/1.1")
+    send_malformed("escape", "GET /api/v1/auth/reset-password/{token}%zz HTTP/1.1")
+    send_malformed("root", "GET /../../{token} HTTP/1.1")
+    send_malformed("line", "{token}")
+    send_malformed("host", "GET /api/v1/auth/reset-password/{token} HTTP/1.1", "Host: {token}\r\n")
+    send_malformed("length", "POST /api/v1/auth/reset-password/{token} HTTP/1.1", "Content-Length: {token}\r\n")
+    send_malformed("header", "GET /api/v1/auth/reset-password/{token} HTTP/1.1", f"X-Long: {'x' * 40_000}\r\n")
+
+    page = 502 if SELF_HOSTED else 404
+    # It stays true for the dead upstreams: nginx could have a connection that is still open.
+    Upstream.is_broken = True
+    statuses = send_tokens("broken")
+    check(statuses == [502] * 5 + [page, page, 502], f"Requests to broken upstreams: {statuses}")
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+    statuses = send_tokens("dead")
+    check(statuses == [502] * 5 + [page, page, 502], f"Requests to dead upstreams: {statuses}")
+
+
 def main() -> None:
+    servers = []
     for service, port in SERVICES.items():
         server = ThreadingHTTPServer(("", port), Upstream)
         server.service = service  # type: ignore[attr-defined]
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
     wait_for_gateway()
     check_public_routes()
     check_private_routes()
     check_refusals()
     if SNAPSHOTS.is_dir():
         check_snapshots()
+    check_token_requests(servers)
     for failure in failures[:40]:
         print(f"FAILED {failure}")
     print(f"{checks} checks, {len(failures)} failures")
