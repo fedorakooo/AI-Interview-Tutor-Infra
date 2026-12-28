@@ -71,7 +71,7 @@ The command returns when everything is healthy. The migrations of the database r
 curl --fail http://127.0.0.1:8080/health
 ```
 
-If a service does not start, `./stack.sh ps -a` shows which one and `./stack.sh logs <service>` shows why. A mail or AI setting that is missing appears there with its name.
+If a service does not start, `./stack.sh ps -a` shows which one and `./stack.sh logs <service>` shows why. A mail or AI setting that is missing appears there with its name. The gateway leaves out the reasons of failed requests, because they would contain the tokens of links. [Troubleshooting](../README.md#troubleshooting) says how to read its access log.
 
 ### 4. Create the first administrator
 

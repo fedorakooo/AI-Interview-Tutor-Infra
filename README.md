@@ -78,7 +78,7 @@ Press Ctrl+C to stop the frontend. Run `make down` to stop the backend and gatew
 ## Troubleshooting
 
 - Use `make ps` to identify failed services and `make logs` to follow their output. Redact sensitive details before sharing logs.
-- The gateway writes no error messages about requests, because they would contain the tokens of links. Look for `502` and `504` in its access log: `upstream` is the address of the service, and `uct=-` means that it did not accept the connection. After several attempts the last value of each list counts.
+- The gateway writes no error messages about requests, because they would contain the tokens of links. Look for `502` and `504` in its access log: `upstream` is the address of the service, and `uct=-` means that it did not accept the connection. After several attempts the last value of each list counts. A bare `500` for an upload, or a large answer that ends early, usually means that nginx cannot write its temporary files, so check the disk. When `accepts` is greater than `handled` in `/nginx_status`, nginx has run out of connections and drops new ones without a line in the log.
 - For slow startup, run `STACK_TIMEOUT=240 make dev`. Readiness checks default to 120 seconds.
 - If a port is busy, stop the conflicting instance yourself or choose another `GATEWAY_HTTP_PORT` or `FRONTEND_PORT`, as for [a second stack](#run-a-second-stack).
 - A variable of your shell wins over the same name in `.env`, for example an `OPENAI_API_KEY` of another project.
