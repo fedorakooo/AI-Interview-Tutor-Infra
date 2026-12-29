@@ -16,11 +16,18 @@ make ps/logs      Show status or follow container logs
 make smoke        Verify running services and gateway routes
 make down         Stop the stack and retain volumes
 make test         Run isolated script tests
+make test-gateway Test the routes of both Nginx configurations in Docker
+
+COMPOSE_PROJECT_NAME, GATEWAY_HTTP_PORT and FRONTEND_PORT start a second stack next to another one.
 HELP
         exit 0 ;;
     check|up|dev|ps|smoke|logs|down) ;;
     *) fail "Unknown command. Run make help." ;;
 esac
+project=${COMPOSE_PROJECT_NAME:-interview-tutor-infra}
+frontend_port=${FRONTEND_PORT:-3000}
+[[ $frontend_port =~ ^[1-9][0-9]*$ ]] || fail "FRONTEND_PORT must be a port number."
+frontend=http://localhost:$frontend_port
 export INFRA_DIR
 INFRA_DIR=$(cd "$(dirname "$0")/.." && pwd)
 cd "$INFRA_DIR"
@@ -44,7 +51,7 @@ version=$(docker compose version --short) || fail "Install Docker Compose."
     (BASH_REMATCH[2] == 24 && BASH_REMATCH[3] >= 4))) )) || fail "Docker Compose 2.24.4+ required."
 
 compose() {
-    docker compose --project-name interview-tutor-infra \
+    docker compose --project-name "$project" \
         --env-file "$BACKEND_DIR/.env" --env-file "$INFRA_DIR/.env" \
         -f "$BACKEND_DIR/docker-compose.yaml" -f "$BACKEND_DIR/docker-compose.prod.yaml" \
         -f "$INFRA_DIR/compose.yaml" "$@"
@@ -54,11 +61,15 @@ case "$command_name" in
     down|ps) compose "$command_name"; exit ;;
     logs) compose logs --follow; exit ;;
 esac
-require python3
+# On Windows the command python3 can be a link to the Microsoft Store that only prints a message.
+for python in python3 python ""; do
+    [[ -n $python ]] || fail "Install Python 3."
+    ! "$python" -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 || break
+done
 require curl
 compose config --quiet 2>/dev/null || fail "Invalid Compose configuration. Check .env files and database passwords."
 # Read the resolved configuration through a pipe. Never source dotenv files or print credentials.
-port=$(compose config --format json 2>/dev/null | python3 -c '
+port=$(compose config --format json 2>/dev/null | "$python" -c '
 import json, sys
 try:
     services = json.load(sys.stdin)["services"]
@@ -83,16 +94,27 @@ for provider in providers:
         sys.exit("Check provider names in backend .env")
     if not (env.get(provider.upper() + "_API_KEY") or "").strip():
         sys.exit(f"Missing API key for {provider} in backend .env")
+origin = sys.argv[1]
+if origin and origin not in json.loads(env.get("CORS_ALLOWED_ORIGINS") or "[\"http://localhost:3000\"]"):
+    sys.exit(f"Add {origin} to CORS_ALLOWED_ORIGINS in backend .env")
 print(int(services["nginx"]["ports"][0]["published"]))
-') || fail "Check backend settings and gateway port."
+' "$([[ $command_name != dev ]] || echo "$frontend")") || fail "Check backend settings and gateway port."
 gateway=http://127.0.0.1:$port
 timeout=${STACK_TIMEOUT:-120}
 [[ $timeout =~ ^[1-9][0-9]*$ ]] || fail "STACK_TIMEOUT must be a positive number of seconds."
 
 available() {
-    python3 -c 'import socket, sys
+    # Windows lets a second program bind a port that another one uses on all addresses, so ask for an answer too.
+    "$python" -c 'import socket, sys
+port = int(sys.argv[1])
+for host in ("127.0.0.1", "::1"):
+    try:
+        socket.create_connection((host, port), 1).close()
+    except OSError:
+        continue
+    sys.exit(1)
 with socket.socket() as sock:
-    sock.bind(("127.0.0.1", int(sys.argv[1])))' "$1" 2>/dev/null || fail "Port $1 is unavailable."
+    sock.bind(("127.0.0.1", port))' "$1" 2>/dev/null || fail "Port $1 is unavailable."
 }
 
 if [[ $command_name == dev ]]; then
@@ -100,12 +122,8 @@ if [[ $command_name == dev ]]; then
     require npm
     file "$FRONTEND_DIR/package.json"
     file "$FRONTEND_DIR/node_modules/.bin/next"
-    file "$FRONTEND_DIR/.env.local"
-    for key in NEXT_PUBLIC_APP_URL NEXT_PUBLIC_API_BASE_URL NEXT_PUBLIC_WS_BASE_URL; do
-        grep -Eq "^$key=[^[:space:]]+" "$FRONTEND_DIR/.env.local" || fail "Set $key in frontend .env.local."
-    done
-    [[ $port != 3000 ]] || fail "Gateway and frontend both use port 3000."
-    available 3000
+    [[ $port != "$frontend_port" ]] || fail "Gateway and frontend both use port $port."
+    available "$frontend_port"
 fi
 if [[ $command_name != smoke ]]; then
     current=$(compose port nginx 80 2>/dev/null || true)
@@ -147,13 +165,15 @@ if [[ $command_name == dev ]]; then
     (
         deadline=$((SECONDS + timeout))
         while kill -0 "$$" 2>/dev/null; do
-            if status http://localhost:3000/ 200; then
-                echo "Frontend ready at http://localhost:3000"
+            if status "$frontend/" 200; then
+                echo "Frontend ready at $frontend"
                 exit 0
             fi
             (( SECONDS < deadline )) || fail "Frontend did not respond within ${timeout}s."
             sleep 1
         done
     ) &
-    exec npm run dev -- --port 3000
+    # Next.js prefers these values to the ones of .env.local, so the addresses always match the ports above.
+    export NEXT_PUBLIC_APP_URL=$frontend NEXT_PUBLIC_API_BASE_URL=$gateway NEXT_PUBLIC_WS_BASE_URL=ws${gateway#http}
+    exec npm run dev -- --port "$frontend_port"
 fi
