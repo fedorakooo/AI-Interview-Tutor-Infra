@@ -27,6 +27,14 @@ SERVICES = {"platform-core": 8000, "interview-service": 8001, "web": 3000}
 ID = "3f2b8c1e-5d4a-4f6b-9a7c-0e1d2c3b4a59"
 FRONTEND = "http://localhost:3000"
 LARGE = 16 * 1024 * 1024
+# The example handshake from RFC 6455, section 1.3.
+WEBSOCKET_HEADERS = {
+    "Connection": "Upgrade",
+    "Upgrade": "websocket",
+    "Sec_WebSocket_Version": "13",
+    "Sec_WebSocket_Key": "dGhlIHNhbXBsZSBub25jZQ==",
+}
+WEBSOCKET_ACCEPT = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
 
 INTERNAL_ROUTES = {
     "/api/internal/assessments/{assessment_id}/report-texts-input",
@@ -94,9 +102,18 @@ class Upstream(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         if service == "interview-service" and self.headers.get("Upgrade") == "websocket":
+            if (
+                self.request_version != "HTTP/1.1"
+                or self.headers.get("Connection", "").lower() != "upgrade"
+                or self.headers.get("Sec-WebSocket-Version") != WEBSOCKET_HEADERS["Sec_WebSocket_Version"]
+                or self.headers.get("Sec-WebSocket-Key") != WEBSOCKET_HEADERS["Sec_WebSocket_Key"]
+            ):
+                self.send_error(400)
+                return
             self.send_response(101)
             self.send_header("Upgrade", "websocket")
             self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", WEBSOCKET_ACCEPT)
             self.end_headers()
             self.close_connection = True
             return
@@ -107,6 +124,8 @@ class Upstream(BaseHTTPRequestHandler):
         else:
             found = not re.search(r"//|/\.{1,2}(/|$)", path)
         self.send_response(200 if found else 404)
+        if self.headers.get("Authorization") == f"Bearer {MARKER}-admin":
+            self.send_header("X-Probe-Authenticated", "yes")
         if origin := self.headers.get("Origin"):
             self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Content-Length", str(self.answer_size))
@@ -233,8 +252,9 @@ def check_public_routes() -> None:
     check(reply.status == 200 and reply.received == [("platform-core", me)], f"{me}: {reply}")
 
     websocket = "/api/v1/interview/ws"
-    reply = request(websocket, Connection="Upgrade", Upgrade="websocket")
+    reply = request(websocket, **WEBSOCKET_HEADERS)
     check(reply.status == 101 and reply.received == [("interview-service", websocket)], f"{websocket}: {reply}")
+    check(reply.headers.get("Sec-WebSocket-Accept") == WEBSOCKET_ACCEPT, "Missing handshake response")
     for path in (f"{websocket}/", f"{websocket}/x", "/api/v1/interview/", "/api/v1/interview"):
         check(request(path).status == 404, f"{path} is public")
 
@@ -242,6 +262,16 @@ def check_public_routes() -> None:
         expected = (200, [("web", page)]) if SELF_HOSTED else (404, [])
         reply = request(page)
         check((reply.status, reply.received) == expected, f"{page}: {reply}")
+
+    for path in ("/api/v1/users-extra", "/api/v1/workspaces_old/1", "/api/v1/admin/ops/feature-flags"):
+        reply = request(path)
+        check(reply.status == 404 and not reply.received, f"Unexpected upstream for {path}")
+
+    for path in ("/api/v1/assessments/admin/feedback", "/api/v1/billing/admin/plan-requests"):
+        target = f"{path}?page=1&filter=a%2Fb&filter=&filter=a+b&page=2"
+        reply = request(target, Authorization=f"Bearer {MARKER}-admin")
+        check(reply.status == 200 and reply.received == [("platform-core", target)], f"Changed target for {path}")
+        check(reply.headers.get("X-Probe-Authenticated") == "yes", f"Missing authorization for {path}")
 
 
 def check_snapshots() -> None:
@@ -320,7 +350,7 @@ def send_tokens(case: str, method: str = "GET", client: str | None = None, **opt
         f"/api/auth/login?token={token}-query",
     ]
     statuses = [request(target, method, client, **options, **headers).status for target in targets]
-    websocket = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec_WebSocket_Protocol": f"{token}-protocol"}
+    websocket = {**WEBSOCKET_HEADERS, "Sec_WebSocket_Protocol": f"{token}-protocol"}
     target = f"/api/v1/interview/ws?token={token}-query"
     return [*statuses, request(target, "GET", client, **options, **headers, **websocket).status]
 

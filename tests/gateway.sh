@@ -74,6 +74,7 @@ run() {
         --volume "$root/gateway/nginx.conf:/etc/nginx/nginx.conf:ro" \
         --volume "$root/gateway/snippets:/etc/nginx/snippets:ro" "${volumes[@]}" \
         "$nginx_image" >/dev/null
+    docker exec "$name-nginx" nginx -t
     status=$(docker wait "$name-probe")
     docker logs "$name-probe"
     if [[ $status != 0 ]]; then
