@@ -48,14 +48,14 @@ INTERNAL_ROUTES = {
 SERVICE_ROUTES = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/metrics", "/health", "/health/ready"}
 
 
-def matcher(routes: set[str]) -> re.Pattern[str]:
+def build_route_pattern(routes: set[str]) -> re.Pattern[str]:
     return re.compile("|".join(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(route)) + "/?" for route in routes))
 
 
-PRIVATE = matcher(INTERNAL_ROUTES | SERVICE_ROUTES)
+PRIVATE = build_route_pattern(INTERNAL_ROUTES | SERVICE_ROUTES)
 
 
-def application_path(target: str) -> str:
+def get_application_path(target: str) -> str:
     """The path that uvicorn gives to Starlette: decoded once, with dot segments and double slashes as they are."""
     return unquote(re.split(r"[?#]", target, maxsplit=1)[0])
 
@@ -74,7 +74,7 @@ failures: list[str] = []
 checks = 0
 
 
-def new_address() -> str:
+def create_client_address() -> str:
     number = next(numbers)
     return f"198.18.{number // 256}.{number % 256}"
 
@@ -100,22 +100,9 @@ class Upstream(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         if service == "interview-service" and self.headers.get("Upgrade") == "websocket":
-            if (
-                self.request_version != "HTTP/1.1"
-                or self.headers.get("Connection", "").lower() != "upgrade"
-                or self.headers.get("Sec-WebSocket-Version") != WEBSOCKET_HEADERS["Sec_WebSocket_Version"]
-                or self.headers.get("Sec-WebSocket-Key") != WEBSOCKET_HEADERS["Sec_WebSocket_Key"]
-            ):
-                self.send_error(400)
-                return
-            self.send_response(101)
-            self.send_header("Upgrade", "websocket")
-            self.send_header("Connection", "Upgrade")
-            self.send_header("Sec-WebSocket-Accept", WEBSOCKET_ACCEPT)
-            self.end_headers()
-            self.close_connection = True
+            self.accept_websocket()
             return
-        path = application_path(self.path)
+        path = get_application_path(self.path)
         # The web application has no other pages. The services answer everything that they could have a route for.
         if service == "web":
             found = path.startswith(("/login", "/workspace-invitation", "/api/auth/"))
@@ -130,14 +117,32 @@ class Upstream(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(bytes(self.answer_size))
 
+    def accept_websocket(self) -> None:
+        if (
+            self.request_version != "HTTP/1.1"
+            or self.headers.get("Connection", "").lower() != "upgrade"
+            or self.headers.get("Sec-WebSocket-Version") != WEBSOCKET_HEADERS["Sec_WebSocket_Version"]
+            or self.headers.get("Sec-WebSocket-Key") != WEBSOCKET_HEADERS["Sec_WebSocket_Key"]
+        ):
+            self.send_error(400)
+            return
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", WEBSOCKET_ACCEPT)
+        self.end_headers()
+        self.close_connection = True
+
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = answer
 
     def log_message(self, format: str, *args: object) -> None:
         pass
 
 
-def request(target: str, method: str = "GET", client: str | None = None, body: bytes = b"", **headers: str) -> Reply:
-    client = client or new_address()
+def send_request(
+    target: str, method: str = "GET", client: str | None = None, body: bytes = b"", **headers: str
+) -> Reply:
+    client = client or create_client_address()
     connection = http.client.HTTPConnection(GATEWAY, 80, timeout=10)
     connection.putrequest(method, target, skip_accept_encoding=True)
     connection.putheader("X-Forwarded-For", client)
@@ -158,7 +163,7 @@ def wait_for_gateway() -> None:
         try:
             # One lookup instead of one for every request.
             GATEWAY = socket.gethostbyname(GATEWAY)
-            if request("/health").status == 200:
+            if send_request("/health").status == 200:
                 return
         except OSError:
             pass
@@ -166,7 +171,7 @@ def wait_for_gateway() -> None:
     sys.exit("The gateway did not start")
 
 
-def fill(route: str) -> str:
+def fill_route(route: str) -> str:
     return re.sub(r"\{\w+\}", ID, route)
 
 
@@ -183,7 +188,7 @@ PUBLIC_PREFIXES = (
 )
 
 
-def disguises(path: str) -> Iterator[str]:
+def generate_disguises(path: str) -> Iterator[str]:
     """Ways to write a private path that the gateway and the application could read differently."""
     yield path
     yield f"{path}/"
@@ -227,47 +232,47 @@ def check_private_routes() -> None:
     others = {"/api/internal", "/api/internal/x", "/internal", "/internal/x", "/api/v1/internal/x"}
     pool = ThreadPoolExecutor(16)
     for route in sorted(INTERNAL_ROUTES | SERVICE_ROUTES | others):
-        targets = list(dict.fromkeys(disguises(fill(route))))
-        for target, reply in zip(targets, pool.map(request, targets), strict=True):
+        targets = list(dict.fromkeys(generate_disguises(fill_route(route))))
+        for target, reply in zip(targets, pool.map(send_request, targets), strict=True):
             leaks = [
                 f"{service} {raw}"
                 for service, raw in reply.received
-                if service != "web" and PRIVATE.fullmatch(application_path(raw))
+                if service != "web" and PRIVATE.fullmatch(get_application_path(raw))
             ]
             check(not leaks, f"{target} reached a private route: {leaks}")
-            public = [raw for _, raw in reply.received if application_path(raw).startswith(PUBLIC_PREFIXES)]
+            public = [raw for _, raw in reply.received if get_application_path(raw).startswith(PUBLIC_PREFIXES)]
             answered = 200 <= reply.status < 300 and OWN_HEALTH not in reply.body
             check(not answered or bool(public), f"{target} was answered with {reply.status}")
 
-    reply = request("/health")
+    reply = send_request("/health")
     check(OWN_HEALTH in reply.body and not reply.received, "/health is not the one of the gateway")
-    check(request("/nginx_status", client="203.0.113.7").status == 403, "/nginx_status is public")
+    check(send_request("/nginx_status", client="203.0.113.7").status == 403, "/nginx_status is public")
 
 
 def check_public_routes() -> None:
     profile_path = "/api/v1/user/me/?a=%2F&b=1"
-    reply = request(profile_path)
+    reply = send_request(profile_path)
     check(reply.status == 200 and reply.received == [("platform-core", profile_path)], f"{profile_path}: {reply}")
 
     websocket = "/api/v1/interview/ws"
-    reply = request(websocket, **WEBSOCKET_HEADERS)
+    reply = send_request(websocket, **WEBSOCKET_HEADERS)
     check(reply.status == 101 and reply.received == [("interview-service", websocket)], f"{websocket}: {reply}")
     check(reply.headers.get("Sec-WebSocket-Accept") == WEBSOCKET_ACCEPT, "Missing handshake response")
     for path in (f"{websocket}/", f"{websocket}/x", "/api/v1/interview/", "/api/v1/interview"):
-        check(request(path).status == 404, f"{path} is public")
+        check(send_request(path).status == 404, f"{path} is public")
 
     for page in ("/login", "/api/auth/login"):
         expected = (200, [("web", page)]) if SELF_HOSTED else (404, [])
-        reply = request(page)
+        reply = send_request(page)
         check((reply.status, reply.received) == expected, f"{page}: {reply}")
 
     for path in ("/api/v1/users-extra", "/api/v1/workspaces_old/1", "/api/v1/admin/ops/feature-flags"):
-        reply = request(path)
+        reply = send_request(path)
         check(reply.status == 404 and not reply.received, f"Unexpected upstream for {path}")
 
     for path in ("/api/v1/assessments/admin/feedback", "/api/v1/billing/admin/plan-requests"):
         target = f"{path}?page=1&filter=a%2Fb&filter=&filter=a+b&page=2"
-        reply = request(target, Authorization=f"Bearer {MARKER}-admin")
+        reply = send_request(target, Authorization=f"Bearer {MARKER}-admin")
         check(reply.status == 200 and reply.received == [("platform-core", target)], f"Changed target for {path}")
         check(reply.headers.get("X-Probe-Authenticated") == "yes", f"Missing authorization for {path}")
 
@@ -283,9 +288,9 @@ def check_snapshots() -> None:
                 documented.add(path)
                 continue
             for method in operations:
-                reply = request(fill(path), method.upper())
+                reply = send_request(fill_route(path), method.upper())
                 check(
-                    reply.status == 200 and reply.received == [(service, fill(path))],
+                    reply.status == 200 and reply.received == [(service, fill_route(path))],
                     f"{method.upper()} {path} does not reach {service}: {reply.status} {reply.received}",
                 )
     check(
@@ -310,22 +315,22 @@ def check_refusals() -> None:
     """A browser hides a refusal without CORS headers, so the page would show a lost connection."""
     visible = None if SELF_HOSTED else FRONTEND
     signup = "/api/v1/auth/signup"
-    client = new_address()
+    client = create_client_address()
     for _ in range(20):
-        preflight = request(signup, "OPTIONS", client, Origin=FRONTEND, Access_Control_Request_Method="POST")
+        preflight = send_request(signup, "OPTIONS", client, Origin=FRONTEND, Access_Control_Request_Method="POST")
         check(preflight.status == 200, f"A preflight request was limited: {preflight.status}")
-    statuses = [request(signup, "POST", client, Origin=FRONTEND).status for _ in range(6)]
+    statuses = [send_request(signup, "POST", client, Origin=FRONTEND).status for _ in range(6)]
     check(statuses == [200] * 6, f"The preflight requests used up the limit: {statuses}")
-    refused = request(signup, "POST", client, Origin=FRONTEND)
+    refused = send_request(signup, "POST", client, Origin=FRONTEND)
     check_refusal("The rate limit", refused, 429, "TOO_MANY_REQUESTS", visible)
-    foreign = request(signup, "POST", client, Origin="http://localhost.example.com")
+    foreign = send_request(signup, "POST", client, Origin="http://localhost.example.com")
     check_refusal("The rate limit for a foreign origin", foreign, 429, "TOO_MANY_REQUESTS", None)
 
     upload = f"/api/v1/workspaces/{ID}/cvs"
-    refused = request(upload, "POST", Origin=FRONTEND, Content_Length=str(12 * 1024 * 1024))
+    refused = send_request(upload, "POST", Origin=FRONTEND, Content_Length=str(12 * 1024 * 1024))
     check_refusal("The size limit", refused, 413, "FILE_TOO_LARGE", visible)
 
-    answered = request("/api/v1/user/me/", Origin=FRONTEND)
+    answered = send_request("/api/v1/user/me/", Origin=FRONTEND)
     allowed = answered.headers.get_all("Access-Control-Allow-Origin")
     check(allowed == [FRONTEND], f"The gateway changed the CORS headers of the service: {allowed}")
 
@@ -347,10 +352,10 @@ def send_tokens(case: str, method: str = "GET", client: str | None = None, **opt
         f"/workspace-invitation?token={token}-query",
         f"/api/auth/login?token={token}-query",
     ]
-    statuses = [request(target, method, client, **options, **headers).status for target in targets]
+    statuses = [send_request(target, method, client, **options, **headers).status for target in targets]
     websocket = {**WEBSOCKET_HEADERS, "Sec_WebSocket_Protocol": f"{token}-protocol"}
     target = f"/api/v1/interview/ws?token={token}-query"
-    return [*statuses, request(target, "GET", client, **options, **headers, **websocket).status]
+    return [*statuses, send_request(target, "GET", client, **options, **headers, **websocket).status]
 
 
 def send_malformed(case: str, start: str, headers: str = "") -> None:
@@ -369,10 +374,10 @@ def check_token_requests(servers: list[ThreadingHTTPServer]) -> None:
     statuses = send_tokens("normal")
     check(statuses == [200] * 5 + [page, page, 101], f"Requests with tokens: {statuses}")
 
-    client = new_address()
+    client = create_client_address()
     for target in ("/api/v1/auth/signup", "/api/auth/login"):
         for _ in range(30):
-            request(target, "POST", client)
+            send_request(target, "POST", client)
     statuses = send_tokens("limited", client=client)
     login = 429 if SELF_HOSTED else 404
     check(statuses == [200, 429, 429, 200, 200, page, login, 101], f"Requests over the rate limit: {statuses}")

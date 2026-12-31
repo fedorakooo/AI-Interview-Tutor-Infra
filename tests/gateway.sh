@@ -53,7 +53,7 @@ check_log() {
     echo "The log of the gateway has $(wc -l <<< "$log") lines and no secrets"
 }
 
-run() {
+test_gateway() {
     local edition=$1 directory=$2 file status
     local volumes=()
     shift 2
@@ -83,6 +83,6 @@ run() {
     cleanup
 }
 
-run development gateway/conf.d tests/gateway/client-address.conf
-run self-hosted self-hosted/gateway
+test_gateway development gateway/conf.d tests/gateway/client-address.conf
+test_gateway self-hosted self-hosted/gateway
 echo 'Gateway tests passed'
