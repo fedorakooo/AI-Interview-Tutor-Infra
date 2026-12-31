@@ -76,7 +76,7 @@ python=$(find_python)
 require curl
 compose config --quiet 2>/dev/null || fail "Invalid Compose configuration. Check .env files and database passwords."
 # Read the resolved configuration through a pipe. Never source dotenv files or print credentials.
-port=$(compose config --format json 2>/dev/null | "$python" -c '
+gateway_port=$(compose config --format json 2>/dev/null | "$python" -c '
 import json, sys
 try:
     services = json.load(sys.stdin)["services"]
@@ -108,7 +108,7 @@ if origin and origin not in json.loads(env.get("CORS_ALLOWED_ORIGINS") or "[\"ht
     sys.exit(f"Add {origin} to CORS_ALLOWED_ORIGINS in backend .env")
 print(int(services["nginx"]["ports"][0]["published"]))
 ' "$([[ $command_name != dev ]] || echo "$frontend")") || fail "Check backend settings and gateway port."
-gateway=http://127.0.0.1:$port
+gateway=http://127.0.0.1:$gateway_port
 timeout=${STACK_TIMEOUT:-120}
 [[ $timeout =~ ^[1-9][0-9]*$ ]] || fail "STACK_TIMEOUT must be a positive number of seconds."
 
@@ -131,12 +131,12 @@ if [[ $command_name == dev ]]; then
     require npm
     require_file "$FRONTEND_DIR/package.json"
     require_file "$FRONTEND_DIR/node_modules/.bin/next"
-    [[ $port != "$frontend_port" ]] || fail "Gateway and frontend both use port $port."
+    [[ $gateway_port != "$frontend_port" ]] || fail "Gateway and frontend both use port $gateway_port."
     require_free_port "$frontend_port"
 fi
 if [[ $command_name != smoke ]]; then
     current=$(compose port nginx 80 2>/dev/null || true)
-    [[ $current == "127.0.0.1:$port" ]] || require_free_port "$port"
+    [[ $current == "127.0.0.1:$gateway_port" ]] || require_free_port "$gateway_port"
     echo "Configuration validated."
     [[ $command_name != check ]] || exit 0
     compose up --build -d
@@ -150,7 +150,7 @@ wait_for() {
         sleep 1
     done
 }
-healthy() {
+is_healthy() {
     local id
     id=$(compose ps -q "$1") && [[ -n $id ]] &&
         [[ $(docker inspect --format '{{.State.Health.Status}}' "$id") == healthy ]]
@@ -161,7 +161,7 @@ has_http_status() {
 
 deadline=$((SECONDS + timeout))
 for service in postgres redis rabbitmq localstack platform-core interview-service; do
-    wait_for "$service" healthy "$service"
+    wait_for "$service" is_healthy "$service"
 done
 wait_for gateway has_http_status "$gateway/health" 200
 compose exec -T nginx nginx -t
