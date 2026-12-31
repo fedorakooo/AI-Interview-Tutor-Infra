@@ -9,13 +9,13 @@ while IFS='=' read -r name _; do
   if [[ "$name" =~ ^[A-Z][A-Z0-9_]+$ ]]; then unset "$name"; fi
 done < "$settings"
 
-value() {
+read_setting() {
   sed -n "s/^$1=//p" "$settings" | tail -n 1 | tr -d "\r\"'"
 }
 export INFRA_DIR="${here%/*}"
-COMPOSE_PROJECT_NAME="$(value COMPOSE_PROJECT_NAME)"
+COMPOSE_PROJECT_NAME="$(read_setting COMPOSE_PROJECT_NAME)"
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ai-interview-tutor}"
-backend="$(value BACKEND_DIR)"
+backend="$(read_setting BACKEND_DIR)"
 backend="${backend:-$INFRA_DIR/../AI-Interview-Tutor-Backend}"
 [[ -f "$backend/docker-compose.yaml" ]] || { echo "There is no Backend in $backend. Set BACKEND_DIR in .env." >&2; exit 1; }
 
