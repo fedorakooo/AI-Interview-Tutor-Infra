@@ -1,8 +1,6 @@
-# The self-hosted edition on one server. Start it with stack.sh, which adds the Compose files of the Backend.
-# The images are versioned and are never pulled under a name that nobody has reserved, see IMAGE_PULL_POLICY.
-
 x-core-image: &core-image
   image: "${IMAGE_REGISTRY:-ai-interview-tutor}/platform-core:${APP_VERSION:?set it in .env}"
+  # Nobody has reserved the default image names, so a pull could bring a foreign image.
   pull_policy: "${IMAGE_PULL_POLICY:-never}"
   build: !reset null
 

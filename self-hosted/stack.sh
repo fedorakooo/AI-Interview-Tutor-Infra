@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Runs Docker Compose for this installation, or an operation script of the Backend.
-#
-# Usage: ./stack.sh <arguments of docker compose>     for example ./stack.sh up -d
-#        ./stack.sh ops <script> [arguments]          for example ./stack.sh ops backup ~/copy.dump
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2>/dev/null || pwd; })"
 settings="$here/.env"
