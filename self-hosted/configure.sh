@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Writes .env with new random passwords and keys. It never changes a file that exists.
-#
-# Usage: ./configure.sh <address> <version> [--project <name>] [--from <old settings>]
-# The address is what people open in the browser: https://interview.example.com, or http://localhost:8080 for a trial.
-# --project names the Compose project, which owns the volumes with the data. The default is ai-interview-tutor.
-# --from takes the passwords, keys and AI settings over from the settings file of an older installation.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 address="${1:-}" version="${2:-}" project=ai-interview-tutor old=""

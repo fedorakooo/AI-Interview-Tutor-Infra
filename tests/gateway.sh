@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Sends requests through the real nginx image with the configuration of this repository.
-# BACKEND_DIR names a Backend checkout. Its OpenAPI snapshots list the routes that must be public.
 set -euo pipefail
 # Git Bash would turn the paths inside the containers into Windows paths.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'

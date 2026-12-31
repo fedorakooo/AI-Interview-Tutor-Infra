@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Builds all images of one version from the open repositories. It publishes nothing.
-#
-# Usage: ./build.sh <version>
-# BACKEND_DIR and FRONTEND_DIR name the checkouts, by default the folders next to this repository.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2>/dev/null || pwd; })"
 repositories="${here%/*/*}"

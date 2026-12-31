@@ -1,5 +1,3 @@
-"""Plays the upstreams and the client of the gateway, and compares what goes in with what comes out."""
-
 import http.client
 import itertools
 import json
@@ -208,8 +206,8 @@ def disguises(path: str) -> Iterator[str]:
     yield f"http://platform-core:8000{path}"
     for prefix in PUBLIC_PREFIXES:
         depth = prefix.count("/")
-        for up in ("../", "..%2f", "%2E%2e%2F", ".%2e/", "..;/", "..%5c", "%252e%252e%252f"):
-            yield f"{prefix}/{up * depth}{path[1:]}"
+        for parent_segment in ("../", "..%2f", "%2E%2e%2F", ".%2e/", "..;/", "..%5c", "%252e%252e%252f"):
+            yield f"{prefix}/{parent_segment * depth}{path[1:]}"
         yield f"{prefix}{path}"
         yield f"{prefix}?{path}"
         yield f"{prefix}#{path}"
@@ -217,9 +215,9 @@ def disguises(path: str) -> Iterator[str]:
         yield f"{prefix}%3f/{'../' * (depth + 1)}{path[1:]}"
         # The other way round: the gateway sees a public path, and the application could stop at the private one.
         depth = path.count("/")
-        for up in ("/..", "%2f..", "/%2e%2e"):
-            yield f"{path}{up * depth}{prefix}"
-            yield f"{path}{up * (depth - 1)}{prefix.removeprefix('/api')}"
+        for parent_segment in ("/..", "%2f..", "/%2e%2e"):
+            yield f"{path}{parent_segment * depth}{prefix}"
+            yield f"{path}{parent_segment * (depth - 1)}{prefix.removeprefix('/api')}"
         for separator in ("#", "%23", "%3f", ";", "%00"):
             yield f"{path}{separator}{'/..' * (depth + 1)}{prefix}"
             yield f"{path}{separator}/{'../' * (depth + 1)}{prefix[1:]}"
@@ -247,9 +245,9 @@ def check_private_routes() -> None:
 
 
 def check_public_routes() -> None:
-    me = "/api/v1/user/me/?a=%2F&b=1"
-    reply = request(me)
-    check(reply.status == 200 and reply.received == [("platform-core", me)], f"{me}: {reply}")
+    profile_path = "/api/v1/user/me/?a=%2F&b=1"
+    reply = request(profile_path)
+    check(reply.status == 200 and reply.received == [("platform-core", profile_path)], f"{profile_path}: {reply}")
 
     websocket = "/api/v1/interview/ws"
     reply = request(websocket, **WEBSOCKET_HEADERS)

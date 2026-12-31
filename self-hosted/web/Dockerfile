@@ -1,4 +1,3 @@
-# The web application of the open Frontend repository. The context is a commit of it, see build.sh.
 FROM node:24-alpine AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
