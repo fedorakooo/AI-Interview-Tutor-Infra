@@ -8,7 +8,9 @@ Install Bash, Make, Python 3, curl, OpenSSL, Docker and Docker Compose 2.24.4 or
 
 On Windows, run all commands in Git Bash, which brings Bash, curl and OpenSSL. Without Make, replace `make <target>` with `bash scripts/stack.sh <target>`.
 
-## Repository layout
+## Clone the repositories
+
+See the [project map](CLAUDE.md) and [naming and structure rules](AGENTS.md#naming-and-structure).
 
 Clone [Backend](https://github.com/fedorakooo/AI-Interview-Tutor-Backend), [Frontend](https://github.com/fedorakooo/AI-Interview-Tutor-Frontend) and Infra as siblings. Backend may be named `AI-Interview-Tutor` or `AI-Interview-Tutor-Backend`. Export `BACKEND_DIR` if both exist. Set `BACKEND_DIR` and `FRONTEND_DIR` to absolute paths for other layouts.
 
