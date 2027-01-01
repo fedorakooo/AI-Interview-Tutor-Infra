@@ -3,7 +3,7 @@ set -euo pipefail
 
 fail() { echo "[ERROR] $*" >&2; exit 1; }
 require() { command -v "$1" >/dev/null || fail "Install $1."; }
-file() { [[ -f $1 ]] || fail "Missing $1. See README.md for setup."; }
+require_file() { [[ -f $1 ]] || fail "Missing $1. See README.md for setup."; }
 
 command_name=${1:-help}
 case "$command_name" in
@@ -40,7 +40,7 @@ if [[ -z ${BACKEND_DIR:-} ]]; then
 fi
 FRONTEND_DIR=${FRONTEND_DIR:-../AI-Interview-Tutor-Frontend}
 for path in .env compose.yaml "$BACKEND_DIR"/{.env,docker-compose.yaml,docker-compose.prod.yaml}; do
-    file "$path"
+    require_file "$path"
 done
 
 require docker
@@ -62,14 +62,21 @@ case "$command_name" in
     logs) compose logs --follow; exit ;;
 esac
 # On Windows the command python3 can be a link to the Microsoft Store that only prints a message.
-for python in python3 python ""; do
-    [[ -n $python ]] || fail "Install Python 3."
-    ! "$python" -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 || break
-done
+find_python() {
+    local candidate
+    for candidate in python3 python; do
+        if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1; then
+            echo "$candidate"
+            return
+        fi
+    done
+    fail "Install Python 3."
+}
+python=$(find_python)
 require curl
 compose config --quiet 2>/dev/null || fail "Invalid Compose configuration. Check .env files and database passwords."
 # Read the resolved configuration through a pipe. Never source dotenv files or print credentials.
-port=$(compose config --format json 2>/dev/null | "$python" -c '
+gateway_port=$(compose config --format json 2>/dev/null | "$python" -c '
 import json, sys
 try:
     services = json.load(sys.stdin)["services"]
@@ -83,10 +90,12 @@ for key in ("PUBLIC_KEY", "PRIVATE_KEY", "INTERNAL_SERVICE_TOKEN"):
 providers = {services["analyze-service"]["environment"].get("LLM_PROVIDER") or "openai"}
 for service in services.values():
     for key, value in service.get("environment", {}).items():
-        if key.endswith("_MODELS"):
-            for model in (value or "").split(","):
-                if model.strip():
-                    providers.add(model.strip().partition(":")[0])
+        if not key.endswith("_MODELS") or not value:
+            continue
+        for model in value.split(","):
+            model = model.strip()
+            if model:
+                providers.add(model.partition(":")[0])
 for provider in providers:
     if provider == "openai-chat":
         provider = "openai"
@@ -99,11 +108,11 @@ if origin and origin not in json.loads(env.get("CORS_ALLOWED_ORIGINS") or "[\"ht
     sys.exit(f"Add {origin} to CORS_ALLOWED_ORIGINS in backend .env")
 print(int(services["nginx"]["ports"][0]["published"]))
 ' "$([[ $command_name != dev ]] || echo "$frontend")") || fail "Check backend settings and gateway port."
-gateway=http://127.0.0.1:$port
+gateway=http://127.0.0.1:$gateway_port
 timeout=${STACK_TIMEOUT:-120}
 [[ $timeout =~ ^[1-9][0-9]*$ ]] || fail "STACK_TIMEOUT must be a positive number of seconds."
 
-available() {
+require_free_port() {
     # Windows lets a second program bind a port that another one uses on all addresses, so ask for an answer too.
     "$python" -c 'import socket, sys
 port = int(sys.argv[1])
@@ -120,14 +129,14 @@ with socket.socket() as sock:
 if [[ $command_name == dev ]]; then
     require node
     require npm
-    file "$FRONTEND_DIR/package.json"
-    file "$FRONTEND_DIR/node_modules/.bin/next"
-    [[ $port != "$frontend_port" ]] || fail "Gateway and frontend both use port $port."
-    available "$frontend_port"
+    require_file "$FRONTEND_DIR/package.json"
+    require_file "$FRONTEND_DIR/node_modules/.bin/next"
+    [[ $gateway_port != "$frontend_port" ]] || fail "Gateway and frontend both use port $gateway_port."
+    require_free_port "$frontend_port"
 fi
 if [[ $command_name != smoke ]]; then
     current=$(compose port nginx 80 2>/dev/null || true)
-    [[ $current == "127.0.0.1:$port" ]] || available "$port"
+    [[ $current == "127.0.0.1:$gateway_port" ]] || require_free_port "$gateway_port"
     echo "Configuration validated."
     [[ $command_name != check ]] || exit 0
     compose up --build -d
@@ -141,39 +150,38 @@ wait_for() {
         sleep 1
     done
 }
-healthy() {
+is_healthy() {
     local id
     id=$(compose ps -q "$1") && [[ -n $id ]] &&
         [[ $(docker inspect --format '{{.State.Health.Status}}' "$id") == healthy ]]
 }
-status() {
+has_http_status() {
     [[ $(curl -s --max-time 3 -o /dev/null -w '%{http_code}' "$1") == "$2" ]]
 }
 
 deadline=$((SECONDS + timeout))
 for service in postgres redis rabbitmq localstack platform-core interview-service; do
-    wait_for "$service" healthy "$service"
+    wait_for "$service" is_healthy "$service"
 done
-wait_for gateway status "$gateway/health" 200
+wait_for gateway has_http_status "$gateway/health" 200
 compose exec -T nginx nginx -t
-wait_for "Profile route" status "$gateway/api/v1/user/me/" 401
+wait_for "Profile route" has_http_status "$gateway/api/v1/user/me/" 401
 echo "Backend and gateway ready at $gateway"
 
-if [[ $command_name == dev ]]; then
-    cd "$FRONTEND_DIR"
-    # Monitor readiness separately so Next.js keeps the terminal and handles Ctrl+C.
-    (
-        deadline=$((SECONDS + timeout))
-        while kill -0 "$$" 2>/dev/null; do
-            if status "$frontend/" 200; then
-                echo "Frontend ready at $frontend"
-                exit 0
-            fi
-            (( SECONDS < deadline )) || fail "Frontend did not respond within ${timeout}s."
-            sleep 1
-        done
-    ) &
-    # Next.js prefers these values to the ones of .env.local, so the addresses always match the ports above.
-    export NEXT_PUBLIC_APP_URL=$frontend NEXT_PUBLIC_API_BASE_URL=$gateway NEXT_PUBLIC_WS_BASE_URL=ws${gateway#http}
-    exec npm run dev -- --port "$frontend_port"
-fi
+[[ $command_name == dev ]] || exit 0
+cd "$FRONTEND_DIR"
+# Monitor readiness separately so Next.js keeps the terminal and handles Ctrl+C.
+(
+    deadline=$((SECONDS + timeout))
+    while kill -0 "$$" 2>/dev/null; do
+        if has_http_status "$frontend/" 200; then
+            echo "Frontend ready at $frontend"
+            exit 0
+        fi
+        (( SECONDS < deadline )) || fail "Frontend did not respond within ${timeout}s."
+        sleep 1
+    done
+) &
+# Next.js prefers these values to the ones of .env.local, so the addresses always match the ports above.
+export NEXT_PUBLIC_APP_URL=$frontend NEXT_PUBLIC_API_BASE_URL=$gateway NEXT_PUBLIC_WS_BASE_URL=ws${gateway#http}
+exec npm run dev -- --port "$frontend_port"

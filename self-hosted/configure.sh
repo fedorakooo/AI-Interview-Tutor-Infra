@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Writes .env with new random passwords and keys. It never changes a file that exists.
-#
-# Usage: ./configure.sh <address> <version> [--project <name>] [--from <old settings>]
-# The address is what people open in the browser: https://interview.example.com, or http://localhost:8080 for a trial.
-# --project names the Compose project, which owns the volumes with the data. The default is ai-interview-tutor.
-# --from takes the passwords, keys and AI settings over from the settings file of an older installation.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-address="${1:-}" version="${2:-}" project=ai-interview-tutor old=""
+address="${1:-}" version="${2:-}" project=ai-interview-tutor old_settings=""
 usage() {
   echo "Usage: $0 <address> <version> [--project <name>] [--from <old settings>]" >&2
   exit 2
@@ -16,7 +10,7 @@ shift $(($# < 2 ? $# : 2))
 while (($#)); do
   case "$1" in
     --project) project="${2:-}" ;;
-    --from) old="${2:-}"; [[ -f "$old" ]] || { echo "There is no file $old" >&2; exit 2; } ;;
+    --from) old_settings="${2:-}"; [[ -f "$old_settings" ]] || { echo "There is no file $old_settings" >&2; exit 2; } ;;
     *) usage ;;
   esac
   [[ -n "${2:-}" ]] || usage
@@ -32,7 +26,7 @@ command -v openssl > /dev/null || { echo "Install openssl first" >&2; exit 1; }
 
 port=8080
 if [[ "$address" =~ ^http://.*:([0-9]+)$ ]]; then port="${BASH_REMATCH[1]}"; elif [[ "$address" == http://* ]]; then port=80; fi
-random() { openssl rand -hex 32; }
+generate_secret() { openssl rand -hex 32; }
 private_key="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2> /dev/null)"
 public_key="$(openssl pkey -pubout <<< "$private_key")"
 [[ "$private_key" == *BEGIN* && "$public_key" == *BEGIN* ]]
@@ -105,31 +99,31 @@ S3_REGION_NAME=us-east-1
 
 POSTGRES_USER=postgres
 POSTGRES_NAME=user_management
-POSTGRES_PASSWORD=$(random)
-POSTGRES_MIGRATOR_PASSWORD=$(random)
-POSTGRES_CORE_APP_PASSWORD=$(random)
-POSTGRES_CORE_SERVICE_PASSWORD=$(random)
-POSTGRES_INTERVIEW_APP_PASSWORD=$(random)
-POSTGRES_NOTIFICATION_APP_PASSWORD=$(random)
+POSTGRES_PASSWORD=$(generate_secret)
+POSTGRES_MIGRATOR_PASSWORD=$(generate_secret)
+POSTGRES_CORE_APP_PASSWORD=$(generate_secret)
+POSTGRES_CORE_SERVICE_PASSWORD=$(generate_secret)
+POSTGRES_INTERVIEW_APP_PASSWORD=$(generate_secret)
+POSTGRES_NOTIFICATION_APP_PASSWORD=$(generate_secret)
 REDIS_USER=app
-REDIS_PASSWORD=$(random)
-REDIS_USER_PASSWORD=$(random)
+REDIS_PASSWORD=$(generate_secret)
+REDIS_USER_PASSWORD=$(generate_secret)
 RABBITMQ_USER=app
-RABBITMQ_PASSWORD=$(random)
+RABBITMQ_PASSWORD=$(generate_secret)
 S3_ACCESS_KEY=$(openssl rand -hex 10)
-S3_SECRET_ACCESS_KEY=$(random)
-ASSESSMENT_INTERNAL_SERVICE_TOKEN=$(random)
+S3_SECRET_ACCESS_KEY=$(generate_secret)
+ASSESSMENT_INTERNAL_SERVICE_TOKEN=$(generate_secret)
 PUBLIC_KEY="$public_key"
 PRIVATE_KEY="$private_key"
 SETTINGS
 
-if [[ -n "$old" ]]; then
+if [[ -n "$old_settings" ]]; then
   {
     printf '\n# ---- From the older installation. The last value of a name counts. ----\n\n'
     # RabbitMQ keeps the user of its first start, and the older Compose file had this one without a setting.
     printf 'RABBITMQ_USER=guest\nRABBITMQ_PASSWORD=guest\n'
     # A value in quotes can have several lines, like the keys.
-    tr -d '\r' < "$old" | awk '
+    tr -d '\r' < "$old_settings" | awk '
       quote != "" { print; if (index($0, quote)) quote = ""; next }
       /^(POSTGRES_(USER|NAME|PASSWORD|[A-Z_]+_PASSWORD)|REDIS_(USER|PASSWORD|USER_PASSWORD)|RABBITMQ_(USER|PASSWORD)|PUBLIC_KEY|PRIVATE_KEY|(OPENAI|OPENROUTER|GOOGLE)_(API_KEY|BASE_URL|LLM__MODEL)|LLM_PROVIDER|OPENROUTER_(DATA_COLLECTION|ZDR))=./ {
         print
@@ -140,4 +134,4 @@ if [[ -n "$old" ]]; then
 fi
 mv "$here/.env.part" "$here/.env"
 echo "Wrote $here/.env. Fill in the AI provider and the mail server at its beginning."
-if [[ -n "$old" ]]; then echo "The passwords of the older installation are at the end, because its data needs them."; fi
+if [[ -n "$old_settings" ]]; then echo "The passwords of the older installation are at the end, because its data needs them."; fi

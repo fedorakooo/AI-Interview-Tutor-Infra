@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Sends requests through the real nginx image with the configuration of this repository.
-# BACKEND_DIR names a Backend checkout. Its OpenAPI snapshots list the routes that must be public.
 set -euo pipefail
 # Git Bash would turn the paths inside the containers into Windows paths.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
@@ -55,7 +53,7 @@ check_log() {
     echo "The log of the gateway has $(wc -l <<< "$log") lines and no secrets"
 }
 
-run() {
+test_gateway() {
     local edition=$1 directory=$2 file status
     local volumes=()
     shift 2
@@ -85,6 +83,6 @@ run() {
     cleanup
 }
 
-run development gateway/conf.d tests/gateway/client-address.conf
-run self-hosted self-hosted/gateway
+test_gateway development gateway/conf.d tests/gateway/client-address.conf
+test_gateway self-hosted self-hosted/gateway
 echo 'Gateway tests passed'
